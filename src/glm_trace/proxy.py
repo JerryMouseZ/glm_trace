@@ -53,7 +53,7 @@ def make_app(
         start = time.perf_counter()
         timestamp_start = datetime.now(timezone.utc).isoformat()
 
-        async with httpx.AsyncClient(timeout=None) as client:
+        async with httpx.AsyncClient(timeout=None, trust_env=False) as client:
             upstream_req = client.build_request(
                 request.method,
                 target,
@@ -161,6 +161,8 @@ def run_capture(
     env["OPENAI_API_BASE"] = base
     env["OPENAI_API_BASE_URL"] = base
     env.setdefault("OPENAI_API_KEY", "glm-trace-proxy")
+    env["NO_PROXY"] = _with_localhost_no_proxy(env.get("NO_PROXY") or env.get("no_proxy"))
+    env["no_proxy"] = env["NO_PROXY"]
 
     try:
         completed = subprocess.run(bench_cmd, shell=True, env=env)
@@ -175,12 +177,20 @@ def _wait_for_server(host: str, port: int) -> None:
     url = f"http://{host}:{port}/__glm_trace_health__"
     while time.time() < deadline:
         try:
-            httpx.get(url, timeout=0.5)
+            httpx.get(url, timeout=0.5, trust_env=False)
             return
         except Exception:
             time.sleep(0.1)
     # Uvicorn may return 404 for health, which still proves readiness through httpx.
     raise RuntimeError(f"Proxy did not start on {host}:{port}")
+
+
+def _with_localhost_no_proxy(value: Optional[str]) -> str:
+    entries = [part.strip() for part in (value or "").split(",") if part.strip()]
+    for required in ("127.0.0.1", "localhost"):
+        if required not in entries:
+            entries.append(required)
+    return ",".join(entries)
 
 
 def _forward_headers(headers, upstream_api_key: Optional[str]) -> dict[str, str]:

@@ -179,12 +179,14 @@ def build_normalized_request(
         )
 
     pages = build_pages(token_ids, token_reusable, segment_rows, page_size)
+    usage_stats = _usage_stats(usage)
     return {
         "request_id": request_id,
         "turn_index": None,
         "timestamp": timestamp,
         "model": model,
         "prompt_tokens": len(token_ids),
+        **usage_stats,
         "latency_ms": latency_ms,
         "ttft_ms": ttft_ms,
         "usage": usage,
@@ -193,6 +195,32 @@ def build_normalized_request(
         "raw_source": raw_source,
         "segments": segment_rows,
         "pages": pages,
+    }
+
+
+def _usage_stats(usage: Any) -> dict[str, Any]:
+    if not isinstance(usage, dict):
+        return {
+            "reported_prompt_tokens": None,
+            "reported_cached_tokens": None,
+            "reported_cache_hit_ratio": None,
+        }
+    prompt_tokens = _as_optional_int(usage.get("prompt_tokens"))
+    details = usage.get("prompt_tokens_details") or {}
+    cached_tokens = None
+    if isinstance(details, dict):
+        cached_tokens = _as_optional_int(details.get("cached_tokens"))
+    if cached_tokens is None:
+        cached_tokens = _as_optional_int(usage.get("cached_tokens"))
+    hit_ratio = (
+        cached_tokens / prompt_tokens
+        if prompt_tokens and cached_tokens is not None
+        else None
+    )
+    return {
+        "reported_prompt_tokens": prompt_tokens,
+        "reported_cached_tokens": cached_tokens,
+        "reported_cache_hit_ratio": hit_ratio,
     }
 
 

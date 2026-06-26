@@ -32,6 +32,34 @@ glm-trace report \
   --output-dir reports
 ```
 
+## SGLang Startup
+
+Use the GLM-4.7-Flash startup script to switch between the two experiment
+topologies:
+
+```bash
+# 4 GPUs: TP4 / PP1, 320GB total DRAM HiCache by default, 2T SSD cap.
+scripts/start_sglang_glm47flash.sh start --cards 4 --wait --tail
+
+# 8 GPUs: TP4 / PP2, 640GB total DRAM HiCache by default, 4T SSD cap.
+scripts/start_sglang_glm47flash.sh start --cards 8 --wait --tail
+
+scripts/start_sglang_glm47flash.sh status
+scripts/start_sglang_glm47flash.sh stop
+```
+
+Defaults can be overridden with flags or environment variables. For example:
+
+```bash
+scripts/start_sglang_glm47flash.sh restart --cards 4 --gpus 0,2,4,5 --wait
+scripts/start_sglang_glm47flash.sh restart --cards 8 --gpus 0,1,2,3,4,5,6,7 --wait
+```
+
+The script writes one PID file for the served endpoint
+(`/tmp/sglang-glm47flash.pid`) and separates HiCache file storage by topology,
+for example `hicache_file_storage_4card_tp4_pp1` and
+`hicache_file_storage_8card_tp4_pp2`.
+
 `priority > 0` is treated as reusable; `priority <= 0` or missing is treated as
 ephemeral unless `persistence_class` is present. `persistence_class="reusable"`
 or `"ephemeral"` is the preferred storage-admission signal and overrides
