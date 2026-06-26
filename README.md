@@ -83,6 +83,35 @@ Unset or `"reusable"` preserves normal HiCache storage admission. `"ephemeral"`
 keeps the request eligible for device/host cache use but skips SSD storage writes
 for newly inserted KV nodes from that request.
 
+## Full SWE-Pro Evaluation
+
+After starting SGLang, run the full EvalScope SWE-bench Pro agentic evaluation:
+
+```bash
+scripts/run_swepro_full_evalscope.py \
+  --model glm-4.7-flash \
+  --api-url http://127.0.0.1:30000/v1 \
+  --eval-batch-size 4 \
+  --work-dir runs/swepro_full/4card_tp4_pp1
+```
+
+By default this runs the full `swe_bench_pro` set and does not pass a `limit`.
+For a smoke test, add `--limit 10`. `--max-steps 0` is treated as effectively
+unbounded because EvalScope requires a finite integer internally.
+
+To compare storage admission policies, pass the SGLang request hint through
+EvalScope:
+
+```bash
+scripts/run_swepro_full_evalscope.py \
+  --work-dir runs/swepro_full/ephemeral \
+  --persistence-class ephemeral
+```
+
+Omit `--persistence-class` for the normal all-reusable baseline. Use
+`--action-protocol backticks` if the served model does not reliably emit
+OpenAI tool calls.
+
 The simulator reports `total_hit_tokens` and `total_hit_token_ratio` as the
 primary cache-hit metrics. It models HBM/DRAM/host memory as one aggregate LRU
 cache plus optional SSD storage. Omit `--memory-cache-pages` for unlimited memory

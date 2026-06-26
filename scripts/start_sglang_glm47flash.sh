@@ -253,6 +253,14 @@ HICACHE_STORAGE_MAX="${EXPLICIT_STORAGE_MAX:-$DEFAULT_STORAGE_MAX}"
 FILE_STORAGE_PATH="${EXPLICIT_STORAGE_PATH:-$ROOT_DIR/hicache_file_storage_${CARDS}card_tp${TP_SIZE}_pp${PP_SIZE}}"
 LOG_FILE="${EXPLICIT_LOG_FILE:-/tmp/sglang-glm47flash-${CARDS}card.log}"
 
+if [[ "$FILE_STORAGE_PATH" != /* ]]; then
+  FILE_STORAGE_PATH="$ROOT_DIR/$FILE_STORAGE_PATH"
+fi
+
+if [[ "$LOG_FILE" != /* ]]; then
+  LOG_FILE="$ROOT_DIR/$LOG_FILE"
+fi
+
 [[ "$(device_count "$CUDA_DEVICES")" == "$CARDS" ]] || die "--gpus has $(device_count "$CUDA_DEVICES") devices, expected $CARDS"
 [[ -d "$MODEL_DIR" ]] || die "model dir not found: $MODEL_DIR"
 
@@ -326,6 +334,8 @@ if [[ "$ACTION" == "start" || "$ACTION" == "restart" ]]; then
   export TRANSFORMERS_OFFLINE="${TRANSFORMERS_OFFLINE:-1}"
   export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
   export CUDA_VISIBLE_DEVICES="$CUDA_DEVICES"
+  export SGLANG_HICACHE_FILE_BACKEND_STORAGE_DIR="$FILE_STORAGE_PATH"
+  export SGLANG_HICACHE_FILE_BACKEND_MAX_SIZE="$HICACHE_STORAGE_MAX"
 
   HICACHE_STORAGE_BACKEND_EXTRA_CONFIG="{\"max_size\":\"$HICACHE_STORAGE_MAX\"}"
   CMD=(
@@ -387,7 +397,11 @@ if [[ "$ACTION" == "start" || "$ACTION" == "restart" ]]; then
     exec "${CMD[@]}"
   fi
 
-  nohup "${CMD[@]}" >"$LOG_FILE" 2>&1 &
+  if command -v setsid >/dev/null 2>&1; then
+    setsid "${CMD[@]}" >"$LOG_FILE" 2>&1 </dev/null &
+  else
+    nohup "${CMD[@]}" >"$LOG_FILE" 2>&1 </dev/null &
+  fi
   pid="$!"
   echo "$pid" >"$PID_FILE"
   echo "started pid=$pid"
