@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "glm-trace"
+version = "0.1.0"
+description = "Capture SWE-Bench Pro agent traces and simulate KV storage admission policies."
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi>=0.100",
+  "httpx>=0.24",
+  "matplotlib>=3.5",
+  "requests>=2.28",
+  "transformers>=4.40",
+  "uvicorn>=0.22",
+]
+
+[project.scripts]
+glm-trace = "glm_trace.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
