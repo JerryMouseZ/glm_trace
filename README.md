@@ -83,6 +83,29 @@ Unset or `"reusable"` preserves normal HiCache storage admission. `"ephemeral"`
 keeps the request eligible for device/host cache use but skips SSD storage writes
 for newly inserted KV nodes from that request.
 
+To collect SGLang-side KV/cache trace events, start the server with:
+
+```bash
+scripts/start_sglang_glm47flash.sh restart --cards 8 \
+  --kv-trace runs/kv_trace/baseline_a.jsonl \
+  --kv-block-trace runs/kv_trace/baseline_a.blocks \
+  --wait
+```
+
+This sets `SGLANG_KV_TRACE_PATH` and writes JSONL events for request cache
+breakdowns plus HiCache storage query/read/write/skip operations.
+`--kv-block-trace` sets `SGLANG_KV_BLOCK_TRACE_PATH` and writes compact binary
+block-access records. The binary format is a 32-byte file header followed by
+64-byte fixed records with event type, block hash, request hash, rank, page
+size, token offset, and result fields.
+
+Decode or summarize the binary trace with:
+
+```bash
+scripts/decode_kv_block_trace.py runs/kv_trace/baseline_a.blocks --summary
+scripts/decode_kv_block_trace.py runs/kv_trace/baseline_a.blocks --limit 5
+```
+
 ## Full SWE-Pro Evaluation
 
 After starting SGLang, run the full EvalScope SWE-bench Pro agentic evaluation:

@@ -23,6 +23,11 @@ Options:
   --log FILE            Log file path. Default: /tmp/sglang-glm47flash-${cards}card.log
   --pid-file FILE       PID file path. Default: /tmp/sglang-glm47flash.pid
   --storage-dir DIR     HiCache file storage path.
+  --storage-mode MODE   HiCache L3 storage mode: file or none. Default: file.
+  --kv-trace FILE       Write SGLang KV/cache trace JSONL to FILE.
+  --kv-block-trace FILE Write compact binary KV block access trace to FILE.
+  --no-kv-trace         Disable SGLang KV/cache trace even if env is set.
+  --no-kv-block-trace   Disable binary KV block access trace even if env is set.
   --foreground          Run in the foreground instead of nohup background mode.
   --tail                Tail the log after starting in background mode.
   --wait[=SECONDS]      Wait for /v1/models to become ready. Default with flag: 900.
@@ -33,8 +38,10 @@ Environment overrides:
   MODEL_DIR, SGLANG_CARDS, SGLANG_CUDA_VISIBLE_DEVICES, HOST, PORT,
   SERVED_MODEL_NAME, ADMIN_API_KEY, CONTEXT_LENGTH, MAX_TOTAL_TOKENS,
   MAX_RUNNING_REQUESTS, MAX_PREFILL_TOKENS, CHUNKED_PREFILL_SIZE,
-  MEM_FRACTION_STATIC, HICACHE_SIZE_GB, HICACHE_STORAGE_MAX,
-  FILE_STORAGE_PATH, LOG_FILE, PID_FILE, LOG_LEVEL.
+  MEM_FRACTION_STATIC, HICACHE_SIZE_GB, HICACHE_STORAGE_MAX, HICACHE_STORAGE_MODE,
+  FILE_STORAGE_PATH, SGLANG_KV_TRACE_PATH, KV_TRACE_PATH,
+  SGLANG_KV_BLOCK_TRACE_PATH, KV_BLOCK_TRACE_PATH, LOG_FILE, PID_FILE,
+  LOG_LEVEL.
 EOF
 }
 
@@ -114,6 +121,9 @@ EXPLICIT_LOG_FILE="${LOG_FILE:-}"
 EXPLICIT_STORAGE_PATH="${FILE_STORAGE_PATH:-}"
 EXPLICIT_STORAGE_MAX="${HICACHE_STORAGE_MAX:-}"
 EXPLICIT_HICACHE_SIZE="${HICACHE_SIZE_GB:-}"
+HICACHE_STORAGE_MODE="${HICACHE_STORAGE_MODE:-file}"
+KV_TRACE_PATH="${SGLANG_KV_TRACE_PATH:-${KV_TRACE_PATH:-}}"
+KV_BLOCK_TRACE_PATH="${SGLANG_KV_BLOCK_TRACE_PATH:-${KV_BLOCK_TRACE_PATH:-}}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -197,6 +207,41 @@ while [[ $# -gt 0 ]]; do
       EXPLICIT_STORAGE_PATH="${1#*=}"
       shift
       ;;
+    --storage-mode)
+      [[ $# -ge 2 ]] || die "--storage-mode requires a value"
+      HICACHE_STORAGE_MODE="$2"
+      shift 2
+      ;;
+    --storage-mode=*)
+      HICACHE_STORAGE_MODE="${1#*=}"
+      shift
+      ;;
+    --kv-trace)
+      [[ $# -ge 2 ]] || die "--kv-trace requires a value"
+      KV_TRACE_PATH="$2"
+      shift 2
+      ;;
+    --kv-trace=*)
+      KV_TRACE_PATH="${1#*=}"
+      shift
+      ;;
+    --kv-block-trace)
+      [[ $# -ge 2 ]] || die "--kv-block-trace requires a value"
+      KV_BLOCK_TRACE_PATH="$2"
+      shift 2
+      ;;
+    --kv-block-trace=*)
+      KV_BLOCK_TRACE_PATH="${1#*=}"
+      shift
+      ;;
+    --no-kv-trace)
+      KV_TRACE_PATH=""
+      shift
+      ;;
+    --no-kv-block-trace)
+      KV_BLOCK_TRACE_PATH=""
+      shift
+      ;;
     --foreground)
       FOREGROUND=1
       shift
@@ -260,6 +305,19 @@ fi
 if [[ "$LOG_FILE" != /* ]]; then
   LOG_FILE="$ROOT_DIR/$LOG_FILE"
 fi
+
+if [[ -n "$KV_TRACE_PATH" && "$KV_TRACE_PATH" != /* ]]; then
+  KV_TRACE_PATH="$ROOT_DIR/$KV_TRACE_PATH"
+fi
+
+if [[ -n "$KV_BLOCK_TRACE_PATH" && "$KV_BLOCK_TRACE_PATH" != /* ]]; then
+  KV_BLOCK_TRACE_PATH="$ROOT_DIR/$KV_BLOCK_TRACE_PATH"
+fi
+
+case "$HICACHE_STORAGE_MODE" in
+  file|none) ;;
+  *) die "--storage-mode must be file or none" ;;
+esac
 
 [[ "$(device_count "$CUDA_DEVICES")" == "$CARDS" ]] || die "--gpus has $(device_count "$CUDA_DEVICES") devices, expected $CARDS"
 [[ -d "$MODEL_DIR" ]] || die "model dir not found: $MODEL_DIR"
@@ -334,10 +392,26 @@ if [[ "$ACTION" == "start" || "$ACTION" == "restart" ]]; then
   export TRANSFORMERS_OFFLINE="${TRANSFORMERS_OFFLINE:-1}"
   export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
   export CUDA_VISIBLE_DEVICES="$CUDA_DEVICES"
-  export SGLANG_HICACHE_FILE_BACKEND_STORAGE_DIR="$FILE_STORAGE_PATH"
-  export SGLANG_HICACHE_FILE_BACKEND_MAX_SIZE="$HICACHE_STORAGE_MAX"
+  if [[ "$HICACHE_STORAGE_MODE" == "file" ]]; then
+    export SGLANG_HICACHE_FILE_BACKEND_STORAGE_DIR="$FILE_STORAGE_PATH"
+    export SGLANG_HICACHE_FILE_BACKEND_MAX_SIZE="$HICACHE_STORAGE_MAX"
+  else
+    unset SGLANG_HICACHE_FILE_BACKEND_STORAGE_DIR
+    unset SGLANG_HICACHE_FILE_BACKEND_MAX_SIZE
+  fi
+  if [[ -n "$KV_TRACE_PATH" ]]; then
+    export SGLANG_KV_TRACE_PATH="$KV_TRACE_PATH"
+    export SGLANG_KV_TRACE_ENABLE=1
+  else
+    unset SGLANG_KV_TRACE_PATH
+  fi
+  if [[ -n "$KV_BLOCK_TRACE_PATH" ]]; then
+    export SGLANG_KV_BLOCK_TRACE_PATH="$KV_BLOCK_TRACE_PATH"
+    export SGLANG_KV_BLOCK_TRACE_ENABLE=1
+  else
+    unset SGLANG_KV_BLOCK_TRACE_PATH
+  fi
 
-  HICACHE_STORAGE_BACKEND_EXTRA_CONFIG="{\"max_size\":\"$HICACHE_STORAGE_MAX\"}"
   CMD=(
     python -m sglang.launch_server
     --model-path "$MODEL_DIR"
@@ -357,22 +431,30 @@ if [[ "$ACTION" == "start" || "$ACTION" == "restart" ]]; then
     --enable-metrics
     --enable-hierarchical-cache
     --hicache-size "$HICACHE_SIZE_GB"
-    --hicache-storage-backend file
-    --hicache-storage-prefetch-policy wait_complete
-    --hicache-storage-backend-extra-config "$HICACHE_STORAGE_BACKEND_EXTRA_CONFIG"
-    --file-storage-path "$FILE_STORAGE_PATH"
     --skip-server-warmup
     --admin-api-key "$ADMIN_API_KEY"
     --disable-cuda-graph
     --disable-custom-all-reduce
     --log-level "$LOG_LEVEL"
   )
+  if [[ "$HICACHE_STORAGE_MODE" == "file" ]]; then
+    HICACHE_STORAGE_BACKEND_EXTRA_CONFIG="{\"max_size\":\"$HICACHE_STORAGE_MAX\"}"
+    CMD+=(
+      --hicache-storage-backend file
+      --hicache-storage-prefetch-policy wait_complete
+      --hicache-storage-backend-extra-config "$HICACHE_STORAGE_BACKEND_EXTRA_CONFIG"
+      --file-storage-path "$FILE_STORAGE_PATH"
+    )
+  fi
 
   echo "cards=$CARDS tp=$TP_SIZE pp=$PP_SIZE"
   echo "CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES"
   echo "hicache_size_gb_per_worker=$HICACHE_SIZE_GB"
+  echo "hicache_storage_mode=$HICACHE_STORAGE_MODE"
   echo "hicache_storage_max=$HICACHE_STORAGE_MAX"
   echo "file_storage_path=$FILE_STORAGE_PATH"
+  echo "kv_trace_path=${KV_TRACE_PATH:-disabled}"
+  echo "kv_block_trace_path=${KV_BLOCK_TRACE_PATH:-disabled}"
   echo "log_file=$LOG_FILE"
   echo "pid_file=$PID_FILE"
 
@@ -391,7 +473,16 @@ if [[ "$ACTION" == "start" || "$ACTION" == "restart" ]]; then
     die "port $HOST:$PORT is already open; stop the existing service first"
   fi
 
-  mkdir -p "$(dirname "$LOG_FILE")" "$FILE_STORAGE_PATH"
+  mkdir -p "$(dirname "$LOG_FILE")"
+  if [[ "$HICACHE_STORAGE_MODE" == "file" ]]; then
+    mkdir -p "$FILE_STORAGE_PATH"
+  fi
+  if [[ -n "$KV_TRACE_PATH" ]]; then
+    mkdir -p "$(dirname "$KV_TRACE_PATH")"
+  fi
+  if [[ -n "$KV_BLOCK_TRACE_PATH" ]]; then
+    mkdir -p "$(dirname "$KV_BLOCK_TRACE_PATH")"
+  fi
 
   if [[ "$FOREGROUND" == "1" ]]; then
     exec "${CMD[@]}"
